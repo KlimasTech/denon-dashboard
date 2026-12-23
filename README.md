@@ -90,9 +90,12 @@ ZM?  -> ZMON \r SLPOFF
 MU?  -> MUOFF
 ```
 
+Surround mode (`MS<MODE>`, odczyt `MS?`) jest wykorzystany — lista wyboru pod źródłem
+(`SURROUND_MODES` w `main.py`; AVR ignoruje tryby niedostępne dla bieżącego sygnału).
+
 Nieprzetestowane na tym urządzeniu, ale standardowo dostępne w tym
 protokole (do rozbudowy): `Z2ON`/`Z2OFF` (Zone 2), `Z3ON`/`Z3OFF` (Zone 3),
-`MS<MODE>` (tryb surround), `CV<kanał> <poziom>` (channel trim),
+`CV<kanał> <poziom>` (channel trim),
 `PSBAS`/`PSTRE` (bas/sopran), `NSxxx` (nawigacja NET/USB), `SLP<N>` (sleep
 timer).
 
@@ -288,7 +291,7 @@ docs/
   pojawić w zależności od przeglądarki/urządzenia.
 - HEOS CLI (porty 60006/1255, JSON) nie jest wykorzystywany — brak
   "now playing" dla źródeł streamingowych (NET/HEOS Music).
-- Surround mode, tony (bas/sopran), Zone 2/3 — niewykorzystane, choć
+- Tony (bas/sopran), Zone 2/3 — niewykorzystane, choć
   protokół telnet je obsługuje (patrz sekcja protokołu wyżej).
 - Testowane na Denon AVR-X2700H (FW 3.139.173). Powinno działać na innych
   modelach Denon/Marantz z tym samym protokołem telnet, ale kody źródeł

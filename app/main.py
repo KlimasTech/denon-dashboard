@@ -152,6 +152,29 @@ async def fetch_enabled_source_codes(host: str) -> set[str] | None:
     return codes or None
 
 
+# Tryby surround: (kod telnet po "MS", etykieta). Dostepnosc zalezy od
+# sygnalu wejsciowego i modelu — AVR odrzuca (ignoruje) niedozwolone tryby.
+SURROUND_MODES = [
+    ("MOVIE", "Movie"),
+    ("MUSIC", "Music"),
+    ("GAME", "Game"),
+    ("DIRECT", "Direct"),
+    ("PURE DIRECT", "Pure Direct"),
+    ("STEREO", "Stereo"),
+    ("AUTO", "Auto"),
+    ("DOLBY DIGITAL", "Dolby Digital"),
+    ("DOLBY ATMOS", "Dolby Atmos"),
+    ("DOLBY SURROUND", "Dolby Surround"),
+    ("DTS SURROUND", "DTS Surround"),
+    ("NEURAL:X", "DTS Neural:X"),
+    ("MCH STEREO", "Multi-Channel Stereo"),
+    ("MATRIX", "Matrix"),
+    ("VIRTUAL", "Virtual"),
+    ("LEFT", "Left"),
+    ("RIGHT", "Right"),
+]
+
+
 class DenonClient:
     """Trwałe polaczenie telnet z AVR; broadcastuje zmiany do wszystkich WS klientow."""
 
@@ -170,6 +193,7 @@ class DenonClient:
             "mute": None,        # ON / OFF
             "source": None,
             "zone_main": None,   # ON / OFF
+            "surround": None,    # np. STEREO, DOLBY ATMOS (odpowiedz MS?)
         }
         self.listeners: set[WebSocket] = set()
         self._lock = asyncio.Lock()
@@ -250,6 +274,8 @@ class DenonClient:
             self.state["mute"] = "OFF"
         elif text.startswith("SI"):
             self.state["source"] = text[2:]
+        elif text.startswith("MS") and not text.startswith("MSMAX"):
+            self.state["surround"] = text[2:].strip()
         elif text.startswith("ZMON"):
             self.state["zone_main"] = "ON"
         elif text.startswith("ZMOFF"):
@@ -272,7 +298,7 @@ class DenonClient:
             await self.writer.drain()
 
     async def refresh_all(self):
-        for q in ("PW?", "MV?", "MU?", "SI?", "ZM?"):
+        for q in ("PW?", "MV?", "MU?", "SI?", "MS?", "ZM?"):
             await self.send(q)
             await asyncio.sleep(0.15)
 
@@ -318,6 +344,11 @@ async def sources():
     if enabled is None:
         return all_sources  # nie udalo sie sprawdzic — pokaz wszystko, nie chowaj na sile
     return [s for s in all_sources if s["code"] in enabled]
+
+
+@app.get("/api/surround_modes")
+async def surround_modes():
+    return [{"code": c, "label": l} for c, l in SURROUND_MODES]
 
 
 @app.get("/api/state")
@@ -396,6 +427,19 @@ async def source(code: str):
     if denon.state.get("power") != "ON":
         return {"ok": False, "error": "Zasilanie wylaczone"}
     await denon.send(f"SI{code}")
+    return {"ok": True}
+
+
+@app.post("/api/surround/{mode}")
+async def surround(mode: str):
+    if denon.state.get("power") != "ON":
+        return {"ok": False, "error": "Zasilanie wylaczone"}
+    if mode not in {c for c, _ in SURROUND_MODES}:
+        return {"ok": False, "error": "Nieznany tryb"}
+    await denon.send(f"MS{mode}")
+    # AVR potrafi nie zmienic trybu (np. niedostepny dla sygnalu) — dopytaj o realny stan
+    await asyncio.sleep(0.6)
+    await denon.send("MS?")
     return {"ok": True}
 
 

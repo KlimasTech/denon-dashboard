@@ -1,4 +1,4 @@
-const CACHE = "denon-dashboard-v1";
+const CACHE = "denon-dashboard-v2";
 const ASSETS = ["/", "/static/manifest.json"];
 
 self.addEventListener("install", (event) => {
