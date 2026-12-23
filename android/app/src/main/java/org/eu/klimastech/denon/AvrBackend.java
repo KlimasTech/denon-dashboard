@@ -61,6 +61,16 @@ public class AvrBackend {
             {"SHIELD", "Shield"}, {"BT", "Bluetooth"},
     };
 
+    // tryby surround: {kod po "MS", etykieta}; AVR ignoruje tryby niedostepne dla biezacego sygnalu
+    private static final String[][] SURROUND_MODES = {
+            {"MOVIE", "Movie"}, {"MUSIC", "Music"}, {"GAME", "Game"}, {"DIRECT", "Direct"},
+            {"PURE DIRECT", "Pure Direct"}, {"STEREO", "Stereo"}, {"AUTO", "Auto"},
+            {"DOLBY DIGITAL", "Dolby Digital"}, {"DOLBY ATMOS", "Dolby Atmos"},
+            {"DOLBY SURROUND", "Dolby Surround"}, {"DTS SURROUND", "DTS Surround"},
+            {"NEURAL:X", "DTS Neural:X"}, {"MCH STEREO", "Multi-Channel Stereo"},
+            {"MATRIX", "Matrix"}, {"VIRTUAL", "Virtual"}, {"LEFT", "Left"}, {"RIGHT", "Right"},
+    };
+
     // nazwy z panelu ustawien producenta (SourceList) -> kody telnet SI<kod>; znormalizowane: upper(), bez spacji
     private static final Map<String, String> NAME_TO_CODE = new HashMap<>();
     static {
@@ -80,7 +90,7 @@ public class AvrBackend {
 
     // stan amplitunera (jak CONFIG/state w main.py)
     private final Object stateLock = new Object();
-    private String power, mute, source, zoneMain;
+    private String power, mute, source, zoneMain, surround;
     private Double volume;
     private Integer volumeMax;
     private String model, firmware;
@@ -175,7 +185,7 @@ public class AvrBackend {
     }
 
     private void odswiezStan() {
-        for (String q : new String[]{"PW?", "MV?", "MU?", "SI?", "ZM?"}) {
+        for (String q : new String[]{"PW?", "MV?", "MU?", "SI?", "MS?", "ZM?"}) {
             wyslij(q);
             spij(150);
         }
@@ -219,6 +229,7 @@ public class AvrBackend {
             } else if (t.startsWith("MUON")) mute = "ON";
             else if (t.startsWith("MUOFF")) mute = "OFF";
             else if (t.startsWith("SI")) source = t.substring(2);
+            else if (t.startsWith("MS") && !t.startsWith("MSMAX")) surround = t.substring(2).trim();
             else if (t.startsWith("ZMON")) zoneMain = "ON";
             else if (t.startsWith("ZMOFF")) zoneMain = "OFF";
         }
@@ -234,6 +245,7 @@ public class AvrBackend {
                 st.put("mute", mute == null ? JSONObject.NULL : mute);
                 st.put("source", source == null ? JSONObject.NULL : source);
                 st.put("zone_main", zoneMain == null ? JSONObject.NULL : zoneMain);
+                st.put("surround", surround == null ? JSONObject.NULL : surround);
             } catch (JSONException ignored) { }
         }
         return st;
@@ -339,6 +351,7 @@ public class AvrBackend {
             if (path.equals("/api/state")) return stanJson().toString();
             if (path.equals("/api/device_info")) return infoJson();
             if (path.equals("/api/sources")) return zrodla();
+            if (path.equals("/api/surround_modes")) return trybySurround();
             if (metoda.equals("POST")) {
                 if (path.startsWith("/api/power/")) {
                     boolean ok = wyslij(path.endsWith("/on") ? "PWON" : "PWSTANDBY");
@@ -360,6 +373,17 @@ public class AvrBackend {
                     int max = volumeMax != null ? volumeMax : prefs.getInt("last_volume_max", 60);
                     lvl = Math.max(0, Math.min(lvl, max));
                     wyslij(String.format(Locale.ROOT, "MV%03d", Math.round(lvl * 10)));
+                    return "{\"ok\":true}";
+                }
+                if (path.startsWith("/api/surround/")) {
+                    if (!"ON".equals(power)) return blad("Zasilanie wylaczone");
+                    String tryb = java.net.URLDecoder.decode(path.substring("/api/surround/".length()), "UTF-8");
+                    boolean znany = false;
+                    for (String[] m : SURROUND_MODES) if (m[0].equals(tryb)) znany = true;
+                    if (!znany) return blad("Nieznany tryb");
+                    wyslij("MS" + tryb);
+                    spij(600);
+                    wyslij("MS?");   // AVR moze nie zmienic trybu - dopytaj o realny stan
                     return "{\"ok\":true}";
                 }
                 if (path.startsWith("/api/source/")) {
@@ -387,6 +411,12 @@ public class AvrBackend {
         return new JSONObject()
                 .put("model", model == null ? JSONObject.NULL : model)
                 .put("firmware", firmware == null ? JSONObject.NULL : firmware).toString();
+    }
+
+    private String trybySurround() throws JSONException {
+        JSONArray arr = new JSONArray();
+        for (String[] m : SURROUND_MODES) arr.put(new JSONObject().put("code", m[0]).put("label", m[1]));
+        return arr.toString();
     }
 
     private String zrodla() throws JSONException {
@@ -441,7 +471,7 @@ public class AvrBackend {
         generation++;
         zamknijSocket();
         synchronized (stateLock) {
-            power = mute = source = zoneMain = null;
+            power = mute = source = zoneMain = surround = null;
             volume = null;
             volumeMax = null;
         }
